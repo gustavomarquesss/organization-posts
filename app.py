@@ -5,7 +5,7 @@ import zlib
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter,
                            QPalette, QPen, QPixmap, QPolygonF, QShortcut)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -19,16 +19,21 @@ import inicio
 from dados import (JANELAS, TIPOS, Dados, atrasado, hora_curta, ler_horarios, limpar_nome,
                    pendencias, usuario_valido)
 
-VERSAO = "1.2.0"
+VERSAO = "1.3.0"
 NOME_APP = "Organizador de Posts"
 CORES = {"storie": "#F472A6", "cta": "#F5B544", "reels": "#8EA2FF", "teste": "#3FC9B0"}
+MAC = sys.platform == "darwin"
+SISTEMA = "Mac" if MAC else "Windows"
+FONTE = "" if MAC else "font-family: 'Segoe UI';"  # no Mac, a fonte do sistema
+# No Mac o Qt troca Ctrl por ⌘, e ⌘H já é "ocultar app"
+TECLA_HISTORICO = "Ctrl+Y" if MAC else "Ctrl+H"
 TECLAS = {"storie": "S", "cta": "C", "reels": "R", "teste": "T"}
 FUNDO, PAINEL, LINHA = "#15171C", "#1E2128", "#323743"
 TEXTO, FRACO, OK = "#F1F3F7", "#A3AABA", "#5FD38D"
 SEMANA = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
 
 ESTILO = f"""
-* {{ font-family: 'Segoe UI'; font-size: 14px; color: {TEXTO}; }}
+* {{ {FONTE} font-size: 14px; color: {TEXTO}; }}
 QMainWindow, QDialog, QMessageBox, #pagina {{ background: {FUNDO}; }}
 QScrollArea {{ border: none; background: transparent; }}
 #lateral {{ background: {PAINEL}; }}
@@ -83,6 +88,11 @@ def aplicar_tema(app):
 
 def exibir(nome):
     return "@" + nome if usuario_valido(nome) else nome
+
+
+def nome_tecla(tecla):
+    """'Ctrl+N' no Windows, '⌘N' no Mac."""
+    return QKeySequence(tecla).toString(QKeySequence.NativeText)
 
 
 def data_curta(d):
@@ -405,20 +415,20 @@ class Janela(QMainWindow):
         self.rolagem_lateral = self._rolagem()
         lv.addWidget(self.rolagem_lateral)
         lembretes = QCheckBox("Lembretes nos horários")
-        lembretes.setToolTip("Avisa no Windows quando chega a hora de um post que falta")
+        lembretes.setToolTip("Avisa quando chega a hora de um post que falta")
         lembretes.setChecked(dados.config("lembretes", "1") == "1")
         lembretes.toggled.connect(
             lambda ligado: dados.definir_config("lembretes", "1" if ligado else "0"))
         lv.addWidget(lembretes)
         if inicio.disponivel():
-            abrir_junto = QCheckBox("Abrir com o Windows")
+            abrir_junto = QCheckBox(f"Abrir com o {SISTEMA}")
             ligado = dados.config("abrir_com_windows", "1") == "1"
             abrir_junto.setChecked(ligado)
             abrir_junto.toggled.connect(self.abrir_com_windows)
             lv.addWidget(abrir_junto)
             self.abrir_com_windows(ligado)  # corrige o caminho se o .exe mudou de pasta
         lv.addSpacing(6)
-        lv.addWidget(botao("+ Adicionar perfis", self.adicionar, "Ctrl+N"))
+        lv.addWidget(botao("+ Adicionar perfis", self.adicionar, nome_tecla("Ctrl+N")))
         h.addWidget(lateral)
         self.rolagem = self._rolagem()
         h.addWidget(self.rolagem, 1)
@@ -427,7 +437,7 @@ class Janela(QMainWindow):
         self._atalho("Ctrl+0", lambda: self.abrir("geral", self.hoje))
         for n in range(1, 10):
             self._atalho(f"Ctrl+{n}", lambda n=n: self._abrir_numero(n))
-        self._atalho("Ctrl+H", lambda: self.abrir("historico"))
+        self._atalho(TECLA_HISTORICO, lambda: self.abrir("historico"))
         self._atalho("Ctrl+N", self.adicionar)
         self._atalho("Alt+Left", lambda: self.mudar_dia(-1))
         self._atalho("Alt+Right", lambda: self.mudar_dia(1))
@@ -441,8 +451,9 @@ class Janela(QMainWindow):
         self.menu_bandeja.addAction("Abrir", self.trazer)
         self.menu_bandeja.addAction("Sair", self.sair)
         self.bandeja.setContextMenu(self.menu_bandeja)
-        self.bandeja.activated.connect(
-            lambda motivo: motivo == QSystemTrayIcon.Trigger and self.trazer())
+        if not MAC:  # no Mac, clicar no ícone já abre o menu
+            self.bandeja.activated.connect(
+                lambda motivo: motivo == QSystemTrayIcon.Trigger and self.trazer())
         self.bandeja.messageClicked.connect(self.abrir_do_aviso)
         self.bandeja.show()
 
@@ -503,7 +514,7 @@ class Janela(QMainWindow):
         try:
             inicio.configurar(ligado)
         except OSError:
-            QMessageBox.warning(self, NOME_APP, "O Windows não deixou mudar a abertura "
+            QMessageBox.warning(self, NOME_APP, f"O {SISTEMA} não deixou mudar a abertura "
                                                 "automática.")
 
     def _quantos_atrasados(self, momento):
@@ -537,9 +548,10 @@ class Janela(QMainWindow):
         self.hide()
         if not self.dados.config("avisou_bandeja"):
             self.dados.definir_config("avisou_bandeja", "1")
-            self.avisar("O app continua aberto", "Ele fica perto do relógio para enviar os "
-                        "lembretes. Para fechar de vez, clique no ícone com o botão direito "
-                        "e escolha Sair.")
+            onde, como = (("na barra de menus", "clique no ícone") if MAC else
+                          ("perto do relógio", "clique no ícone com o botão direito"))
+            self.avisar("O app continua aberto", f"Ele fica {onde} para enviar os lembretes. "
+                        f"Para fechar de vez, {como} e escolha Sair.")
 
     def alternar(self, post_id):
         self.dados.alternar(post_id)
@@ -695,14 +707,14 @@ class Janela(QMainWindow):
         if self.dia != self.hoje:
             h.addWidget(botao("Voltar para hoje",
                               lambda: self.abrir(self.tela, self.hoje, self.perfil_id)))
-        h.addWidget(botao("‹", lambda: self.mudar_dia(-1), "Dia anterior (Alt+←)"))
+        h.addWidget(botao("‹", lambda: self.mudar_dia(-1), f"Dia anterior ({nome_tecla('Alt+Left')})"))
         atraso = (self.hoje - self.dia).days
         prefixo = {0: "Hoje, ", 1: "Ontem, "}.get(atraso, "")
         d = rotulo(prefixo + data_curta(self.dia), "subtitulo")
         d.setAlignment(Qt.AlignCenter)
         d.setMinimumWidth(190)
         h.addWidget(d)
-        proximo = botao("›", lambda: self.mudar_dia(1), "Próximo dia (Alt+→)")
+        proximo = botao("›", lambda: self.mudar_dia(1), f"Próximo dia ({nome_tecla('Alt+Right')})")
         proximo.setEnabled(atraso > 0)
         h.addWidget(proximo)
         v.addLayout(h)
@@ -960,10 +972,32 @@ class Janela(QMainWindow):
         v.addWidget(f)
 
 
+class Aplicativo(QApplication):
+    """Trata o que o Mac faz fora da janela: ⌘Q e clique no ícone do Dock."""
+    janela = None
+
+    def usar(self, janela):
+        self.janela = janela
+        self.commitDataRequest.connect(lambda _: setattr(janela, "saindo", True))
+        if MAC:
+            self.applicationStateChanged.connect(self.ativado)
+
+    def ativado(self, estado):
+        if estado == Qt.ApplicationActive and not self.janela.isVisible() \
+                and not self.janela.saindo:
+            self.janela.trazer()
+
+    def event(self, e):
+        # sem isto, o ⌘Q só esconderia a janela, como o botão de fechar
+        if e.type() == QEvent.Quit and self.janela:
+            self.janela.saindo = True
+        return super().event(e)
+
+
 def main():
     # ORGANIZADOR_PASTA permite testar sem tocar nos dados reais
     pasta = os.environ.get("ORGANIZADOR_PASTA") or Path.home() / NOME_APP
-    app = QApplication(sys.argv)
+    app = Aplicativo(sys.argv)
     app.setApplicationName(NOME_APP)
     app.setApplicationVersion(VERSAO)
     aplicar_tema(app)
@@ -988,7 +1022,7 @@ def main():
         janela.trazer()
 
     servidor.newConnection.connect(trazer)
-    app.commitDataRequest.connect(lambda _: setattr(janela, "saindo", True))
+    app.usar(janela)
     janela.show()
     codigo = app.exec()
     dados.fechar()

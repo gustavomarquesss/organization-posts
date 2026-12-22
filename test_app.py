@@ -5,14 +5,14 @@ import unittest
 from datetime import date, datetime, time, timedelta
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from app import Caixa, DialogoEditar, Janela, aplicar_tema
+from app import Aplicativo, Caixa, DialogoEditar, Janela, aplicar_tema
 from dados import Dados
 
-app = QApplication.instance() or QApplication([])
+app = QApplication.instance() or Aplicativo([])
 aplicar_tema(app)
 
 
@@ -126,6 +126,19 @@ class TesteJanela(unittest.TestCase):
         self.hora = time(12, 1)
         self.j.conferir()
         self.assertTrue(cta())
+
+    def test_fechar_esconde_mas_sair_encerra(self):
+        self.j.avisar = lambda *a: self.avisos.append(a)
+        self.j.bandeja.isVisible = lambda: True
+        self.j.close()
+        self.assertFalse(self.j.saindo)
+        self.assertEqual(len(self.avisos), 1)
+        app.usar(self.j)
+        app.ativado(Qt.ApplicationActive)  # clique no Dock
+        self.assertTrue(self.j.isVisible())
+        QApplication.sendEvent(app, QEvent(QEvent.Quit))  # ⌘Q
+        self.assertTrue(self.j.saindo)
+        app.janela = None
 
     def test_dialogo_le_horarios(self):
         self.adicionar("a")

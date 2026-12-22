@@ -10,6 +10,9 @@ App de desktop para Windows que controla os posts diários de vários perfis do 
 - **Virada automática:** à meia-noite o dia é salvo e as tarefas são criadas de novo. Se o app ficou fechado, ele registra os dias que passaram (até 31) quando for aberto.
 - **Histórico:** últimos 90 dias, que podem ser abertos e corrigidos.
 - **Metas por perfil:** o padrão é 1 Storie, 1 CTA, 5 Reels e 5 Reels teste por dia.
+- **Horários sugeridos:** cada quadrado mostra a hora do post e fica destacado quando ela passa. Mude os horários em *Editar*, na aba do perfil.
+- **CTA sempre entre 11h e 12h:** regra fixa para todos os perfis (`JANELAS`, em `dados.py`). O lembrete chega às 11h e o post só conta como atrasado depois das 12h.
+- **Lembretes do Windows:** avisam quando chega a hora de um post que falta. Ao fechar a janela, o app continua perto do relógio; para encerrar, clique no ícone com o botão direito e escolha *Sair*.
 
 O app não se conecta ao Instagram: você marca o que postou.
 

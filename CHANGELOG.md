@@ -2,6 +2,19 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e versões em [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.1.0] - 2026-12-22
+
+### Adicionado
+
+- Horário sugerido em cada post, configurável por perfil, com destaque para os que passaram da hora.
+- CTA sempre entre 11h e 12h em todos os perfis.
+- Lembretes do Windows nos horários, com opção de desligar.
+- Próximo horário e total de atrasados no resumo de hoje.
+
+### Alterado
+
+- Fechar a janela mantém o app perto do relógio, para os lembretes continuarem.
+
 ## [1.0.0] - 2026-12-22
 
 ### Adicionado

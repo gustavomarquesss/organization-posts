@@ -382,7 +382,9 @@ def caixa_botoes(dialogo, texto):
     b = QDialogButtonBox()
     ok = b.addButton(texto, QDialogButtonBox.AcceptRole)
     ok.setDefault(True)
-    b.addButton("Cancelar", QDialogButtonBox.RejectRole)
+    cancelar = b.addButton("Cancelar", QDialogButtonBox.RejectRole)
+    # no Mac o Cancelar vem primeiro e viraria o botão do Enter
+    cancelar.setAutoDefault(False)
     b.accepted.connect(dialogo.accept)
     b.rejected.connect(dialogo.reject)
     return b

@@ -7,9 +7,10 @@ from datetime import date, datetime, time, timedelta
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 
-from app import Aplicativo, Caixa, DialogoEditar, Janela, aplicar_tema
+from app import (Aplicativo, Caixa, DialogoAdicionar, DialogoEditar, Janela,
+                 aplicar_tema)
 from dados import Dados
 
 app = QApplication.instance() or Aplicativo([])
@@ -139,6 +140,16 @@ class TesteJanela(unittest.TestCase):
         QApplication.sendEvent(app, QEvent(QEvent.Quit))  # ⌘Q
         self.assertTrue(self.j.saindo)
         app.janela = None
+
+    def test_enter_confirma_os_dialogos(self):
+        self.adicionar("a")
+        pid = self.d.perfis()[0]["id"]
+        editar = DialogoEditar(self.j, "a", self.d.metas(pid), self.d.horarios(pid))
+        for dialogo, texto in ((editar, "Salvar"), (DialogoAdicionar(self.j), "Adicionar")):
+            dialogo.show()
+            padrao = [b.text() for b in dialogo.findChildren(QPushButton) if b.isDefault()]
+            self.assertEqual(padrao, [texto])
+            dialogo.close()
 
     def test_dialogo_le_horarios(self):
         self.adicionar("a")

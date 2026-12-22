@@ -2,6 +2,12 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e versões em [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.2.0] - 2026-12-22
+
+### Adicionado
+
+- Abertura automática junto com o Windows, com opção de desligar.
+
 ## [1.1.0] - 2026-12-22
 
 ### Adicionado

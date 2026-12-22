@@ -13,6 +13,7 @@ App de desktop para Windows que controla os posts diários de vários perfis do 
 - **Horários sugeridos:** cada quadrado mostra a hora do post e fica destacado quando ela passa. Mude os horários em *Editar*, na aba do perfil.
 - **CTA sempre entre 11h e 12h:** regra fixa para todos os perfis (`JANELAS`, em `dados.py`). O lembrete chega às 11h e o post só conta como atrasado depois das 12h.
 - **Lembretes do Windows:** avisam quando chega a hora de um post que falta. Ao fechar a janela, o app continua perto do relógio; para encerrar, clique no ícone com o botão direito e escolha *Sair*.
+- **Abre com o Windows:** ligado por padrão no `.exe`. Desmarque *Abrir com o Windows* na lateral para desligar. Se mudar o `.exe` de pasta, abra-o uma vez para atualizar o caminho.
 
 O app não se conecta ao Instagram: você marca o que postou.
 
@@ -56,7 +57,8 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | --- | --- |
 | `dados.py` | Banco de dados, virada do dia, metas e histórico |
 | `app.py` | Interface |
-| `test_dados.py`, `test_app.py` | Testes |
+| `inicio.py` | Abertura junto com o Windows |
+| `test_dados.py`, `test_app.py`, `test_inicio.py` | Testes |
 
 ## Commits e versões
 

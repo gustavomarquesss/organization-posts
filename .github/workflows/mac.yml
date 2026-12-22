@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   gerar:
-    runs-on: macos-latest
+    # Intel: fila separada da Apple Silicon, que vive sem máquina livre. O app sai universal.
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

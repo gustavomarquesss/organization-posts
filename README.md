@@ -1,6 +1,6 @@
 # Organizador de Posts
 
-App de desktop para Windows que controla os posts diários de vários perfis do Instagram.
+App de desktop para Windows e Mac (macOS 14 ou mais novo) que controla os posts diários de vários perfis do Instagram.
 
 ## O que faz
 
@@ -12,12 +12,21 @@ App de desktop para Windows que controla os posts diários de vários perfis do 
 - **Metas por perfil:** o padrão é 1 Storie, 1 CTA, 5 Reels e 5 Reels teste por dia.
 - **Horários sugeridos:** cada quadrado mostra a hora do post e fica destacado quando ela passa. Mude os horários em *Editar*, na aba do perfil.
 - **CTA sempre entre 11h e 12h:** regra fixa para todos os perfis (`JANELAS`, em `dados.py`). O lembrete chega às 11h e o post só conta como atrasado depois das 12h.
-- **Lembretes do Windows:** avisam quando chega a hora de um post que falta. Ao fechar a janela, o app continua perto do relógio; para encerrar, clique no ícone com o botão direito e escolha *Sair*.
-- **Abre com o Windows:** ligado por padrão no `.exe`. Desmarque *Abrir com o Windows* na lateral para desligar. Se mudar o `.exe` de pasta, abra-o uma vez para atualizar o caminho.
+- **Lembretes:** avisam quando chega a hora de um post que falta. Ao fechar a janela, o app continua perto do relógio (no Mac, na barra de menus); para encerrar, clique no ícone com o botão direito e escolha *Sair*.
+- **Abre junto com o sistema:** ligado por padrão. Desmarque *Abrir com o Windows* (ou *Mac*) na lateral para desligar. Se mudar o app de pasta, abra-o uma vez para atualizar o caminho.
 
 O app não se conecta ao Instagram: você marca o que postou.
 
+## Instalar no Mac
+
+1. No GitHub, abra **Actions > App para Mac**, entre na execução mais recente e baixe **Organizador de Posts - Mac**. Os arquivos ficam disponíveis por até 90 dias.
+2. Descompacte e arraste o app para a pasta **Aplicativos**.
+3. O app não tem a assinatura paga da Apple, então o Mac bloqueia a primeira abertura. Tente abrir uma vez, vá em **Ajustes do Sistema > Privacidade e Segurança** e clique em **Abrir Mesmo Assim**.
+4. Se o Mac perguntar sobre notificações, permita, para receber os lembretes.
+
 ## Atalhos
+
+No Mac, use `⌘` no lugar de `Ctrl` e `⌥` no lugar de `Alt`. O Histórico é `⌘Y`.
 
 | Tecla | Ação |
 | --- | --- |
@@ -32,7 +41,7 @@ Clique com o botão direito em um perfil na lateral para editar, mudar a ordem o
 
 ## Onde ficam os dados
 
-Em `C:\Users\<você>\Organizador de Posts\dados.db`, fora do repositório. A cada novo dia o app guarda uma cópia em `backups` e mantém as 14 mais recentes. Para restaurar, feche o app e troque `dados.db` por uma dessas cópias.
+Em `Organizador de Posts/dados.db`, dentro da sua pasta de usuário e fora do repositório. Cada computador tem os próprios dados. A cada novo dia o app guarda uma cópia em `backups` e mantém as 14 mais recentes. Para restaurar, feche o app e troque `dados.db` por uma dessas cópias.
 
 ## Desenvolvimento
 
@@ -53,11 +62,14 @@ Para gerar o `.exe`:
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
+O app do Mac só pode ser gerado em um Mac, com `./build_mac.sh`. O GitHub faz isso sozinho a cada versão (tag `v*`), em branches `mac/*` ou pelo botão **Run workflow** em Actions.
+
 | Arquivo | Conteúdo |
 | --- | --- |
 | `dados.py` | Banco de dados, virada do dia, metas e histórico |
 | `app.py` | Interface |
-| `inicio.py` | Abertura junto com o Windows |
+| `inicio.py` | Abertura junto com o sistema |
+| `telas.py` | Imagens das telas com dados de exemplo |
 | `test_dados.py`, `test_app.py`, `test_inicio.py` | Testes |
 
 ## Commits e versões

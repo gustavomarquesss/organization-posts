@@ -2,14 +2,14 @@
 import os
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from app import Caixa, Janela, aplicar_tema
+from app import Caixa, DialogoEditar, Janela, aplicar_tema
 from dados import Dados
 
 app = QApplication.instance() or QApplication([])
@@ -20,12 +20,16 @@ class TesteJanela(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.hoje = date(2026, 12, 22)
+        self.hora = time(6, 0)
         self.d = Dados(self.tmp.name)
-        self.j = Janela(self.d, lambda: self.hoje)
+        self.j = Janela(self.d, lambda: datetime.combine(self.hoje, self.hora))
+        self.avisos = []
+        self.j.avisar = lambda *a: self.avisos.append(a)
         self.j.show()
 
     def tearDown(self):
-        self.j.close()
+        self.j.bandeja.hide()
+        self.j.deleteLater()
         self.d.fechar()
         self.tmp.cleanup()
 
@@ -61,14 +65,14 @@ class TesteJanela(unittest.TestCase):
         ontem = self.hoje
         self.d.alternar(self.caixas()[0].post["id"])
         self.hoje += timedelta(days=1)
-        self.j.conferir_dia()
+        self.j.conferir()
         self.assertEqual(self.j.dia, self.hoje)
         self.assertEqual((self.feitos(ontem), self.feitos(self.hoje)), (1, 0))
 
     def test_todas_as_telas_e_filtro(self):
         self.adicionar("a", "b")
         self.hoje += timedelta(days=1)
-        self.j.conferir_dia()
+        self.j.conferir()
         for post in [c.post["id"] for c in self.caixas()[:12]]:
             self.d.alternar(post)
         self.j.filtrar(True)
@@ -81,6 +85,55 @@ class TesteJanela(unittest.TestCase):
         self.j.mudar_dia(1)
         self.j.mudar_dia(1)  # não passa de hoje
         self.assertEqual(self.j.dia, self.hoje)
+
+    def test_lembrete_avisa_uma_vez_so_o_que_falta(self):
+        self.adicionar("a", "b")
+        primeiro = next(c for c in self.caixas() if c.post["tipo"] == "reels")
+        self.d.alternar(primeiro.post["id"])
+        self.hora = time(7, 0)
+        self.j.conferir()
+        self.j.conferir()
+        self.assertEqual(self.avisos, [("7h: 1 post para fazer", "Reels: @b")])
+        self.assertEqual(sum(c.atrasado for c in self.caixas()), 1)
+
+    def test_lembrete_desligado_e_primeiro_minuto_do_dia(self):
+        self.adicionar("a")
+        pid = self.d.perfis()[0]["id"]
+        self.d.definir_horarios([pid], {"storie": ["00:00"]})
+        self.hoje, self.hora = self.hoje + timedelta(days=1), time(0, 0)
+        self.j.conferir()
+        self.assertEqual(len(self.avisos), 1)
+        self.d.definir_config("lembretes", "0")
+        self.hora = time(23, 0)
+        self.j.conferir()
+        self.assertEqual(len(self.avisos), 1)
+
+    def test_cta_avisa_as_11h_e_atrasa_depois_das_12h(self):
+        self.adicionar("a")
+        self.hora = time(10, 59)
+        self.j.conferir()
+        self.avisos.clear()
+
+        def cta():
+            return next(c for c in self.caixas() if c.post["tipo"] == "cta").atrasado
+        self.hora = time(11, 0)
+        self.j.conferir()
+        self.assertIn("CTA (até 12h): @a", self.avisos[0][1])
+        self.assertFalse(cta())
+        self.hora = time(12, 0)
+        self.j.conferir()
+        self.assertFalse(cta())
+        self.hora = time(12, 1)
+        self.j.conferir()
+        self.assertTrue(cta())
+
+    def test_dialogo_le_horarios(self):
+        self.adicionar("a")
+        pid = self.d.perfis()[0]["id"]
+        d = DialogoEditar(self.j, "a", self.d.metas(pid), self.d.horarios(pid))
+        d.horas["reels"].setText("21h, 6h30")
+        d.accept()
+        self.assertEqual(d.horarios["reels"], ["06:30", "21:00"])
 
 
 if __name__ == "__main__":

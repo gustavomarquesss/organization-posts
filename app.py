@@ -13,11 +13,12 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QChe
                                QDialogButtonBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
                                QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
                                QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
-                               QVBoxLayout, QWidget)
+                               QSystemTrayIcon, QVBoxLayout, QWidget)
 
-from dados import TIPOS, Dados, limpar_nome, pendencias, usuario_valido
+from dados import (JANELAS, TIPOS, Dados, atrasado, hora_curta, ler_horarios, limpar_nome,
+                   pendencias, usuario_valido)
 
-VERSAO = "1.0.0"
+VERSAO = "1.1.0"
 NOME_APP = "Organizador de Posts"
 CORES = {"storie": "#F472A6", "cta": "#F5B544", "reels": "#8EA2FF", "teste": "#3FC9B0"}
 TECLAS = {"storie": "S", "cta": "C", "reels": "R", "teste": "T"}
@@ -87,6 +88,26 @@ def data_curta(d):
     return f"{SEMANA[d.weekday()]}, {d:%d/%m}"
 
 
+def janela_texto(tipo):
+    inicio, fim = JANELAS[tipo]
+    return f"entre {hora_curta(inicio)} e {hora_curta(fim)}"
+
+
+def texto_lembrete(itens):
+    """Título e texto do aviso para uma lista de (hora, tipo, perfil)."""
+    linhas = []
+    for tipo, (titulo, _) in TIPOS.items():
+        nomes = [exibir(nome) for _, t, nome in itens if t == tipo]
+        nomes = list(dict.fromkeys(nomes))
+        if nomes:
+            resto = f" e mais {len(nomes) - 3}" if len(nomes) > 3 else ""
+            prazo = f" (até {hora_curta(JANELAS[tipo][1])})" if tipo in JANELAS else ""
+            linhas.append(f"{titulo}{prazo}: {', '.join(nomes[:3])}{resto}")
+    n = len(itens)
+    return (f"{hora_curta(itens[-1][0])}: {n} {'post' if n == 1 else 'posts'} para fazer",
+            "\n".join(linhas))
+
+
 def rotulo(texto, nome="", cor=None, quebra=False):
     w = QLabel(texto)
     w.setTextFormat(Qt.PlainText)
@@ -147,13 +168,20 @@ def icone_app():
 
 
 class Caixa(QAbstractButton):
-    """Um post: contorno com número = falta; preenchido com ✓ = postado."""
+    """Um post: contorno com horário = falta; destacado = passou da hora; ✓ = postado."""
 
-    def __init__(self, post, indice, lado, acao):
+    def __init__(self, post, indice, lado, acao, hora=None, passou=False):
         super().__init__()
-        self.post, self.indice, self.lado = post, indice, lado
+        self.post, self.lado = post, lado
+        self.atrasado = passou and not post["feito_em"]
+        self.legenda = hora_curta(hora) if hora else str(indice)
+        sugestao = f"sugerido às {self.legenda}"
+        if hora and post["tipo"] in JANELAS:
+            inicio, fim = JANELAS[post["tipo"]]
+            self.legenda = f"{int(inicio[:2])}–{hora_curta(fim)}"
+            sugestao = "postar " + janela_texto(post["tipo"])
         self.cor = CORES[post["tipo"]]
-        self.setFixedSize(lado, lado)
+        self.setFixedSize(lado + 6, lado)
         self.setCursor(Qt.PointingHandCursor)
         feito = post["feito_em"]
         estado = "falta postar"
@@ -162,6 +190,10 @@ class Caixa(QAbstractButton):
             estado = "postado"
             if quando.date().isoformat() == post["dia"]:
                 estado += f" às {quando:%H:%M}"
+        elif hora:
+            estado += f", {sugestao}"
+            if self.atrasado:
+                estado += " (passou da hora)"
         texto = f"{TIPOS[post['tipo']][0]} {indice}: {estado}"
         self.setToolTip(texto)
         self.setAccessibleName(texto)
@@ -186,17 +218,23 @@ class Caixa(QAbstractButton):
         if self.post["feito_em"]:
             fundo = cor.lighter(112) if self.underMouse() else cor
         else:
-            fundo.setAlpha(60 if self.underMouse() else 14)
+            fundo.setAlpha(110 if self.underMouse() else 70 if self.atrasado else 14)
         borda = QColor(cor)
-        borda.setAlpha(255 if self.post["feito_em"] or self.underMouse() else 150)
+        borda.setAlpha(255 if self.post["feito_em"] or self.underMouse() or self.atrasado
+                       else 150)
         p.setPen(QPen(borda, 1.5))
         p.setBrush(fundo)
         p.drawRoundedRect(r, 7, 7)
         if self.post["feito_em"]:
-            desenhar_check(p, r, FUNDO, self.lado * .075)
+            meio = QRectF(r.center().x() - r.height() / 2, r.y(), r.height(), r.height())
+            desenhar_check(p, meio, FUNDO, self.lado * .075)
         else:
-            p.setPen(cor)
-            p.drawText(r, Qt.AlignCenter, str(self.indice))
+            fonte = QFont(self.font())
+            fonte.setPixelSize(14 if self.lado > 45 else 10 if len(self.legenda) > 5 else 11)
+            fonte.setWeight(QFont.DemiBold if self.atrasado else QFont.Normal)
+            p.setFont(fonte)
+            p.setPen(QColor(TEXTO) if self.atrasado else cor)
+            p.drawText(r, Qt.AlignCenter, self.legenda)
 
 
 class ItemLateral(QAbstractButton):
@@ -276,30 +314,57 @@ class DialogoAdicionar(QDialog):
 
 
 class DialogoEditar(QDialog):
-    def __init__(self, pai, nome, metas):
+    def __init__(self, pai, nome, metas, horarios):
         super().__init__(pai)
         self.setWindowTitle("Editar perfil")
-        self.setMinimumWidth(380)
+        self.setMinimumWidth(520)
         v = QVBoxLayout(self)
         v.setSpacing(12)
         form = QFormLayout()
         form.setSpacing(10)
         self.nome = QLineEdit(nome)
         form.addRow("Nome", self.nome)
-        self.campos = {}
+        self.campos, self.horas = {}, {}
         for tipo, (titulo, _) in TIPOS.items():
             s = QSpinBox()
             s.setRange(0, 20)
             s.setValue(metas[tipo])
             s.setMinimumHeight(34)
             self.campos[tipo] = s
-            form.addRow(f"{titulo} por dia", s)
+            s.setFixedWidth(64)
+            if tipo in JANELAS:
+                linha = QHBoxLayout()
+                linha.addWidget(s)
+                linha.addWidget(rotulo(f"sempre {janela_texto(tipo)}", "fraco"), 1)
+                form.addRow(f"{titulo} por dia", linha)
+                continue
+            horas = QLineEdit(", ".join(hora_curta(x) for x in horarios[tipo]))
+            horas.setPlaceholderText("Horários, ex.: 7h, 15h30")
+            horas.setAccessibleName(f"Horários de {titulo}")
+            self.horas[tipo] = horas
+            linha = QHBoxLayout()
+            linha.addWidget(s)
+            linha.addWidget(rotulo("às", "fraco"))
+            linha.addWidget(horas, 1)
+            form.addRow(f"{titulo} por dia", linha)
         v.addLayout(form)
-        self.todos = QCheckBox("Usar estas metas em todos os perfis")
+        self.todos = QCheckBox("Usar estas metas e horários em todos os perfis")
         v.addWidget(self.todos)
         v.addWidget(rotulo("As metas valem a partir de hoje. Os dias anteriores não mudam.",
                            "fraco", quebra=True))
         v.addWidget(caixa_botoes(self, "Salvar"))
+
+    def accept(self):
+        self.horarios = {}
+        for tipo, campo in self.horas.items():
+            try:
+                self.horarios[tipo] = ler_horarios(campo.text())
+            except ValueError as erro:
+                QMessageBox.warning(self, NOME_APP, f"Não entendi o horário \"{erro}\" em "
+                                    f"{TIPOS[tipo][0]}. Use, por exemplo: 7h, 15h30, 21h")
+                campo.setFocus()
+                return
+        super().accept()
 
 
 def caixa_botoes(dialogo, texto):
@@ -313,16 +378,18 @@ def caixa_botoes(dialogo, texto):
 
 
 class Janela(QMainWindow):
-    def __init__(self, dados, relogio=date.today):
+    def __init__(self, dados, relogio=datetime.now):
         super().__init__()
         self.dados, self.relogio = dados, relogio
-        self.hoje = relogio()
+        self.agora = relogio()
+        self.hoje = self.agora.date()
+        self.saindo = False
         dados.virar_dia(self.hoje)
         self.tela, self.dia, self.perfil_id = "geral", self.hoje, None
         self.so_pendentes = False
         self.setWindowTitle(NOME_APP)
-        self.resize(1200, 780)
-        self.setMinimumSize(1100, 560)
+        self.resize(1240, 780)
+        self.setMinimumSize(1180, 560)
 
         raiz = QWidget()
         raiz.setObjectName("pagina")
@@ -336,6 +403,13 @@ class Janela(QMainWindow):
         lv.setContentsMargins(10, 14, 10, 12)
         self.rolagem_lateral = self._rolagem()
         lv.addWidget(self.rolagem_lateral)
+        lembretes = QCheckBox("Lembretes nos horários")
+        lembretes.setToolTip("Avisa no Windows quando chega a hora de um post que falta")
+        lembretes.setChecked(dados.config("lembretes", "1") == "1")
+        lembretes.toggled.connect(
+            lambda ligado: dados.definir_config("lembretes", "1" if ligado else "0"))
+        lv.addWidget(lembretes)
+        lv.addSpacing(6)
         lv.addWidget(botao("+ Adicionar perfis", self.adicionar, "Ctrl+N"))
         h.addWidget(lateral)
         self.rolagem = self._rolagem()
@@ -352,8 +426,20 @@ class Janela(QMainWindow):
         for tipo, tecla in TECLAS.items():
             self._atalho(tecla, lambda t=tipo: self.marcar_proximo(t))
 
+        # Ícone perto do relógio: mantém os lembretes com a janela fechada
+        self.bandeja = QSystemTrayIcon(icone_app(), self)
+        self.bandeja.setToolTip(NOME_APP)
+        self.menu_bandeja = QMenu(self)
+        self.menu_bandeja.addAction("Abrir", self.trazer)
+        self.menu_bandeja.addAction("Sair", self.sair)
+        self.bandeja.setContextMenu(self.menu_bandeja)
+        self.bandeja.activated.connect(
+            lambda motivo: motivo == QSystemTrayIcon.Trigger and self.trazer())
+        self.bandeja.messageClicked.connect(self.abrir_do_aviso)
+        self.bandeja.show()
+
         self.timer = QTimer(self, interval=15000)
-        self.timer.timeout.connect(self.conferir_dia)
+        self.timer.timeout.connect(self.conferir)
         self.timer.start()
         self.desenhar()
 
@@ -384,14 +470,60 @@ class Janela(QMainWindow):
         if self.tela != "historico" and novo <= self.hoje:
             self.abrir(self.tela, novo, self.perfil_id)
 
-    def conferir_dia(self):
-        agora = self.relogio()
-        if agora != self.hoje:
-            self.dados.virar_dia(agora)
-            if self.dia == self.hoje or self.dia > agora:
-                self.dia = agora
-            self.hoje = agora
+    def conferir(self):
+        """A cada poucos segundos: vira o dia e avisa os horários que chegaram."""
+        antes, self.agora = self.agora, self.relogio()
+        passaram = self._quantos_atrasados(antes)
+        desde = f"{antes:%H:%M}"
+        hoje = self.agora.date()
+        virou = hoje != self.hoje
+        if virou:
+            self.dados.virar_dia(hoje)
+            if self.dia == self.hoje or self.dia > hoje:
+                self.dia = hoje
+            self.hoje = hoje
+            desde = ""
+        chegaram = [i for i in self.dados.pendentes_com_hora(hoje)
+                    if desde < i[0] <= f"{self.agora:%H:%M}"]
+        if chegaram and self.dados.config("lembretes", "1") == "1":
+            self.avisar(*texto_lembrete(chegaram))
+        if virou or chegaram or self._quantos_atrasados(self.agora) != passaram:
             self.desenhar()
+
+    def _quantos_atrasados(self, momento):
+        return sum(atrasado(tipo, hora, f"{momento:%H:%M}")
+                   for hora, tipo, _ in self.dados.pendentes_com_hora(self.hoje))
+
+    def avisar(self, titulo, texto):
+        self.bandeja.showMessage(titulo, texto, icone_app(), 10000)
+
+    def abrir_do_aviso(self):
+        self.trazer()
+        self.abrir("geral", self.hoje)
+
+    def trazer(self):
+        self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def sair(self):
+        self.saindo = True
+        self.bandeja.hide()
+        QApplication.quit()
+
+    def closeEvent(self, e):
+        if self.saindo or not self.bandeja.isVisible():
+            e.accept()
+            QApplication.quit()
+            return
+        e.ignore()
+        self.hide()
+        if not self.dados.config("avisou_bandeja"):
+            self.dados.definir_config("avisou_bandeja", "1")
+            self.avisar("O app continua aberto", "Ele fica perto do relógio para enviar os "
+                        "lembretes. Para fechar de vez, clique no ícone com o botão direito "
+                        "e escolha Sair.")
 
     def alternar(self, post_id):
         self.dados.alternar(post_id)
@@ -420,11 +552,13 @@ class Janela(QMainWindow):
                                         "Já estavam na lista: " + ", ".join(repetidos))
 
     def editar(self, perfil_id, nome):
-        d = DialogoEditar(self, nome, self.dados.metas(perfil_id))
+        d = DialogoEditar(self, nome, self.dados.metas(perfil_id),
+                          self.dados.horarios(perfil_id))
         if not d.exec():
             return
         ids = [p["id"] for p in self.dados.perfis()] if d.todos.isChecked() else [perfil_id]
         self.dados.definir_metas(ids, {t: c.value() for t, c in d.campos.items()}, self.hoje)
+        self.dados.definir_horarios(ids, d.horarios)
         if not self.dados.renomear(perfil_id, d.nome.text()):
             QMessageBox.warning(self, NOME_APP, "O nome não foi alterado: ele está vazio ou "
                                                 "já é usado por outro perfil.")
@@ -444,7 +578,7 @@ class Janela(QMainWindow):
 
     def menu_perfil(self, perfil_id, nome, ponto):
         m = QMenu(self)
-        m.addAction("Editar nome e metas", lambda: self.editar(perfil_id, nome))
+        m.addAction("Editar nome, metas e horários", lambda: self.editar(perfil_id, nome))
         if usuario_valido(nome):
             m.addAction("Abrir no Instagram", lambda: self.instagram(nome))
         m.addSeparator()
@@ -588,6 +722,23 @@ class Janela(QMainWindow):
             g.addWidget(rotulo(f"{nome}: {n}" if n else f"{nome} ✓", cor=CORES[tipo]), 0, i)
         g.setColumnStretch(len(TIPOS), 1)
         v.addLayout(g)
+        itens = self.dados.pendentes_com_hora(self.hoje)
+        agora = f"{self.agora:%H:%M}"
+        passou = sum(atrasado(tipo, hora, agora) for hora, tipo, _ in itens)
+        if passou:
+            v.addWidget(rotulo(f"{passou} já {'passou' if passou == 1 else 'passaram'} da hora "
+                               "(destacados na tabela)"))
+        for tipo, (inicio, fim) in JANELAS.items():
+            n = sum(t == tipo for _, t, _ in itens)
+            if n and inicio <= agora <= fim:
+                v.addWidget(rotulo(f"Agora: {n} {TIPOS[tipo][0]} para postar até "
+                                   f"{hora_curta(fim)}", cor=CORES[tipo]))
+        proximos = [i for i in itens if i[0] > agora]
+        if proximos:
+            hora = proximos[0][0]
+            tipos = [t for h, t, _ in proximos if h == hora]
+            v.addWidget(rotulo(f"Próximo horário: {hora_curta(hora)}, " + ", ".join(
+                f"{tipos.count(t)} {TIPOS[t][0]}" for t in TIPOS if t in tipos), "fraco"))
         v.addStretch()
         return f
 
@@ -658,8 +809,9 @@ class Janela(QMainWindow):
             nome.setAccessibleName(exibir(p["nome"]))
             nome.setEnabled(bool(p["ativo"]))
             g.addWidget(nome, r, 0)
+            horas = self.dados.horarios(p["id"])
             for c, tipo in enumerate(TIPOS, 1):
-                g.addWidget(self._caixas(p["posts"][tipo], 36), r, c, Qt.AlignLeft)
+                g.addWidget(self._caixas(p["posts"][tipo], 36, horas[tipo]), r, c, Qt.AlignLeft)
             fim = QWidget()
             fv = QVBoxLayout(fim)
             fv.setContentsMargins(0, 0, 0, 0)
@@ -678,13 +830,16 @@ class Janela(QMainWindow):
             fora.addWidget(rotulo("Todos os perfis estão completos ✓", cor=OK))
         return f
 
-    def _caixas(self, posts, lado):
+    def _caixas(self, posts, lado, horas):
         w = QWidget()
         g = QGridLayout(w)
         g.setContentsMargins(0, 0, 0, 0)
         g.setSpacing(2)
         for i, post in enumerate(posts):
-            g.addWidget(Caixa(post, i + 1, lado, self.alternar), i // 5, i % 5)
+            hora = horas[i] if i < len(horas) else None
+            passou = (bool(hora) and self.dia == self.hoje
+                      and atrasado(post["tipo"], hora, f"{self.agora:%H:%M}"))
+            g.addWidget(Caixa(post, i + 1, lado, self.alternar, hora, passou), i // 5, i % 5)
         if not posts:
             g.addWidget(rotulo("–", "fraco"))
         return w
@@ -695,7 +850,7 @@ class Janela(QMainWindow):
             self.tela = "geral"
             return self._tela_geral(v)
         pid, nome = perfil["id"], perfil["nome"]
-        extras = [botao("Editar", lambda: self.editar(pid, nome), "Nome e metas por dia")]
+        extras = [botao("Editar", lambda: self.editar(pid, nome), "Nome, metas e horários")]
         if usuario_valido(nome):
             extras.append(botao("Abrir no Instagram", lambda: self.instagram(nome)))
         self._cabecalho(v, exibir(nome), extras)
@@ -717,6 +872,7 @@ class Janela(QMainWindow):
             g = QGridLayout()
             g.setSpacing(14)
             i = 0
+            horas = self.dados.horarios(pid)
             for tipo, (titulo, _) in TIPOS.items():
                 posts = p["posts"][tipo]
                 if not posts:
@@ -731,7 +887,7 @@ class Janela(QMainWindow):
                 feitos = sum(bool(x["feito_em"]) for x in posts)
                 topo.addWidget(rotulo(f"{feitos} de {len(posts)}"))
                 cv.addLayout(topo)
-                cv.addWidget(self._caixas(posts, 52), 0, Qt.AlignLeft)
+                cv.addWidget(self._caixas(posts, 52, horas[tipo]), 0, Qt.AlignLeft)
                 cv.addWidget(rotulo(f"Tecla {TECLAS[tipo]} marca o próximo", "fraco"))
                 cv.addStretch()
                 g.addWidget(c, i // 2, i % 2)
@@ -796,6 +952,7 @@ def main():
     app.setApplicationVersion(VERSAO)
     aplicar_tema(app)
     app.setWindowIcon(icone_app())
+    app.setQuitOnLastWindowClosed(False)  # fica perto do relógio até escolher Sair
 
     # Só uma janela por vez: abrir de novo traz a que já existe para a frente
     canal = f"organizador-posts-{zlib.crc32(str(pasta).lower().encode())}"
@@ -812,12 +969,10 @@ def main():
 
     def trazer():
         servidor.nextPendingConnection().close()
-        janela.setWindowState(janela.windowState() & ~Qt.WindowMinimized)
-        janela.show()
-        janela.raise_()
-        janela.activateWindow()
+        janela.trazer()
 
     servidor.newConnection.connect(trazer)
+    app.commitDataRequest.connect(lambda _: setattr(janela, "saindo", True))
     janela.show()
     codigo = app.exec()
     dados.fechar()

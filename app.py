@@ -15,10 +15,11 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QChe
                                QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
                                QSystemTrayIcon, QVBoxLayout, QWidget)
 
+import inicio
 from dados import (JANELAS, TIPOS, Dados, atrasado, hora_curta, ler_horarios, limpar_nome,
                    pendencias, usuario_valido)
 
-VERSAO = "1.1.0"
+VERSAO = "1.2.0"
 NOME_APP = "Organizador de Posts"
 CORES = {"storie": "#F472A6", "cta": "#F5B544", "reels": "#8EA2FF", "teste": "#3FC9B0"}
 TECLAS = {"storie": "S", "cta": "C", "reels": "R", "teste": "T"}
@@ -409,6 +410,13 @@ class Janela(QMainWindow):
         lembretes.toggled.connect(
             lambda ligado: dados.definir_config("lembretes", "1" if ligado else "0"))
         lv.addWidget(lembretes)
+        if inicio.disponivel():
+            abrir_junto = QCheckBox("Abrir com o Windows")
+            ligado = dados.config("abrir_com_windows", "1") == "1"
+            abrir_junto.setChecked(ligado)
+            abrir_junto.toggled.connect(self.abrir_com_windows)
+            lv.addWidget(abrir_junto)
+            self.abrir_com_windows(ligado)  # corrige o caminho se o .exe mudou de pasta
         lv.addSpacing(6)
         lv.addWidget(botao("+ Adicionar perfis", self.adicionar, "Ctrl+N"))
         h.addWidget(lateral)
@@ -489,6 +497,14 @@ class Janela(QMainWindow):
             self.avisar(*texto_lembrete(chegaram))
         if virou or chegaram or self._quantos_atrasados(self.agora) != passaram:
             self.desenhar()
+
+    def abrir_com_windows(self, ligado):
+        self.dados.definir_config("abrir_com_windows", "1" if ligado else "0")
+        try:
+            inicio.configurar(ligado)
+        except OSError:
+            QMessageBox.warning(self, NOME_APP, "O Windows não deixou mudar a abertura "
+                                                "automática.")
 
     def _quantos_atrasados(self, momento):
         return sum(atrasado(tipo, hora, f"{momento:%H:%M}")

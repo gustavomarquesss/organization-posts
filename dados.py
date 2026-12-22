@@ -15,6 +15,12 @@ TIPOS = {  # chave: (nome, meta padrão por dia)
     "reels": ("Reels", 5),
     "teste": ("Reels teste", 5),
 }
+HORARIOS = {  # sugestão inicial, na ordem dos posts; cada perfil pode ter os seus
+    "storie": ["08:00"],
+    "reels": ["07:00", "12:00", "15:30", "18:30", "21:00"],
+    "teste": ["09:00", "11:00", "14:00", "17:00", "20:00"],
+}
+JANELAS = {"cta": ("11:00", "12:00")}  # regra fixa: sempre postar entre início e fim
 MAX_DIAS_ATRASADOS = 31
 MAX_BACKUPS = 14
 
@@ -28,6 +34,30 @@ def limpar_nome(texto):
 
 def usuario_valido(nome):
     return re.fullmatch(r"[A-Za-z0-9._]{1,30}", nome) is not None
+
+
+def ler_horarios(texto):
+    """'7h, 15h30, 21:00' -> ['07:00', '15:30', '21:00']. ValueError se algo for inválido."""
+    horas = []
+    for parte in re.split(r"[,;\s]+", texto.strip().lower()):
+        if not parte:
+            continue
+        m = re.fullmatch(r"(\d{1,2})(?:[h:](\d{2})?)?", parte)
+        if not m or int(m[1]) > 23 or int(m[2] or 0) > 59:
+            raise ValueError(parte)
+        horas.append(f"{int(m[1]):02}:{int(m[2] or 0):02}")
+    return sorted(horas)
+
+
+def hora_curta(hora):
+    """'07:00' -> '7h', '15:30' -> '15h30'."""
+    h, m = hora.split(":")
+    return f"{int(h)}h" + (m if m != "00" else "")
+
+
+def atrasado(tipo, hora, agora):
+    """Post comum atrasa ao chegar a hora; com janela, só depois que ela termina."""
+    return agora > JANELAS[tipo][1] if tipo in JANELAS else agora >= hora
 
 
 class Dados:
@@ -46,6 +76,11 @@ class Dados:
                 perfil_id INTEGER NOT NULL REFERENCES perfis(id),
                 tipo TEXT NOT NULL,
                 quantidade INTEGER NOT NULL,
+                PRIMARY KEY (perfil_id, tipo));
+            CREATE TABLE IF NOT EXISTS horarios (
+                perfil_id INTEGER NOT NULL REFERENCES perfis(id),
+                tipo TEXT NOT NULL,
+                horas TEXT NOT NULL,
                 PRIMARY KEY (perfil_id, tipo));
             CREATE TABLE IF NOT EXISTS posts (
                 id INTEGER PRIMARY KEY,
@@ -172,6 +207,39 @@ class Dados:
                 self.db.executemany("INSERT OR REPLACE INTO metas VALUES (?,?,?)",
                                     [(pid, t, q) for t, q in metas.items()])
                 self._ajustar(pid, hoje)
+
+    # ---------- horários e preferências ----------
+    def horarios(self, perfil_id):
+        """{tipo: ['07:00', ...]}; quem nunca mudou usa a sugestão inicial."""
+        salvos = {r["tipo"]: r["horas"].split() for r in self.db.execute(
+            "SELECT * FROM horarios WHERE perfil_id=?", (perfil_id,))}
+        horas = {t: salvos.get(t, padrao) for t, padrao in HORARIOS.items()}
+        # vale para qualquer quantidade de posts por dia (a meta vai até 20)
+        return horas | {t: [inicio] * 20 for t, (inicio, _) in JANELAS.items()}
+
+    def definir_horarios(self, perfil_ids, horarios):
+        with self.db:
+            self.db.executemany(
+                "INSERT OR REPLACE INTO horarios VALUES (?,?,?)",
+                [(pid, t, " ".join(h)) for pid in perfil_ids for t, h in horarios.items()])
+
+    def pendentes_com_hora(self, hoje):
+        """[(hora, tipo, nome do perfil)] do que falta postar hoje, em ordem de horário."""
+        itens = []
+        for p in self.dia(hoje, hoje):
+            horas = self.horarios(p["id"])
+            for tipo, posts in p["posts"].items():
+                itens += [(hora, tipo, p["nome"]) for post, hora in zip(posts, horas[tipo])
+                          if not post["feito_em"]]
+        return sorted(itens, key=lambda i: i[0])
+
+    def config(self, chave, padrao=None):
+        r = self.db.execute("SELECT valor FROM config WHERE chave=?", (chave,)).fetchone()
+        return r[0] if r else padrao
+
+    def definir_config(self, chave, valor):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO config VALUES (?,?)", (chave, valor))
 
     # ---------- posts ----------
     def alternar(self, post_id):

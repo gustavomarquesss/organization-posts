@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from datetime import date, timedelta
 
-from dados import Dados, limpar_nome, pendencias
+from dados import (HORARIOS, Dados, atrasado, hora_curta, ler_horarios, limpar_nome,
+                   pendencias)
 
 D1 = date(2026, 12, 30)
 UM = timedelta(days=1)
@@ -86,6 +87,27 @@ class TesteDados(unittest.TestCase):
         self.d.mover(self.pid, 1)
         self.d.mover(self.pid, 1)  # já é o último
         self.assertEqual([p["nome"] for p in self.d.perfis()], ["b", "loja"])
+
+    def test_ler_horarios(self):
+        self.assertEqual(ler_horarios("21:00, 7h  15h30;9"), ["07:00", "09:00", "15:30", "21:00"])
+        self.assertEqual(ler_horarios(""), [])
+        for ruim in ("25h", "7h75", "abc", "12:5"):
+            with self.assertRaises(ValueError):
+                ler_horarios(ruim)
+        self.assertEqual([hora_curta(h) for h in ("07:00", "15:30")], ["7h", "15h30"])
+
+    def test_horarios_por_perfil(self):
+        self.assertEqual(len(self.d.pendentes_com_hora(D1)), 12)
+        self.d.definir_horarios([self.pid], {**HORARIOS, "reels": ["10:00"], "cta": ["19:00"]})
+        # posts sem horário não geram lembrete
+        self.assertEqual(len(self.d.pendentes_com_hora(D1)), 8)
+        # o CTA é sempre entre 11h e 12h, mesmo se houver outro horário salvo
+        self.assertEqual(self.d.horarios(self.pid)["cta"][0], "11:00")
+
+    def test_cta_so_atrasa_depois_das_12h(self):
+        self.assertEqual([atrasado("cta", "11:00", h) for h in ("11:00", "12:00", "12:01")],
+                         [False, False, True])
+        self.assertTrue(atrasado("reels", "07:00", "07:00"))
 
 
 if __name__ == "__main__":

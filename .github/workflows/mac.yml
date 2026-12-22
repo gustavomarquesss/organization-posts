@@ -1,0 +1,57 @@
+# Máquinas Mac gastam mais da cota do GitHub, por isso não roda em todo envio:
+# só em versões (tags v*), em branches mac/* ou pelo botão "Run workflow".
+name: App para Mac
+on:
+  push:
+    branches: ["mac/**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gerar:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Testar e gerar o app
+        run: ./build_mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Organizador de Posts - Mac
+          path: dist/*.zip
+          compression-level: 0
+      - name: Abrir o app, fechar e conferir
+        run: |
+          export ORGANIZADOR_PASTA="$RUNNER_TEMP/dados"
+          app="$PWD/dist/Organizador de Posts.app"
+          lipo -archs "$app/Contents/MacOS/Organizador de Posts"
+          codesign --verify --deep "$app"
+          open --env ORGANIZADOR_PASTA="$ORGANIZADOR_PASTA" "$app"
+          sleep 10
+          pgrep -f "Contents/MacOS/Organizador de Posts"
+          test -f "$ORGANIZADOR_PASTA/dados.db"
+          mkdir -p telas
+          screencapture -x telas/0-tela-do-mac.png || true
+          perl -e 'alarm 30; exec @ARGV' osascript -e 'tell application id "com.gustavomarquesss.organizador-posts" to quit'
+          sleep 3
+          if pgrep -f "Contents/MacOS/Organizador de Posts"; then echo "Não encerrou"; exit 1; fi
+      - name: Salvar as telas
+        if: always()
+        run: |
+          python -m pip install -q -r requirements.txt
+          python telas.py telas
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telas
+          path: telas/*.png
